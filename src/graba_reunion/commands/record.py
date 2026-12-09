@@ -45,6 +45,7 @@ def transcribe_and_write_txt(
     min_mp3_bytes: int,
     skip_groq: bool,
     groq_model: str,
+    skip_index: bool = False,
 ) -> int:
     if not mp3.is_file() or mp3.stat().st_size < min_mp3_bytes:
         print(
@@ -85,7 +86,8 @@ def transcribe_and_write_txt(
         phrase_file = phrases_path(mp3)
         if phrase_file.is_file():
             print(phrase_file)
-        _refresh_search_index(txt)
+        if not skip_index:
+            _refresh_search_index(txt)
         if skip_groq:
             return 0
         return enrich_and_store(
@@ -120,7 +122,8 @@ def transcribe_and_write_txt(
     print(mp3)
     print(srt)
     print(txt)
-    _refresh_search_index(txt)
+    if not skip_index:
+        _refresh_search_index(txt)
     if skip_groq:
         return 0
     return enrich_and_store(
@@ -147,6 +150,7 @@ def run_record_flow(
     skip_groq: bool,
     min_mp3_bytes: int,
     groq_model: str,
+    skip_index: bool = False,
 ) -> int:
     flows: list[str] = []
     if enrich_only is not None:
@@ -209,6 +213,7 @@ def run_record_flow(
             min_mp3_bytes=min_mp3_bytes,
             skip_groq=skip_groq,
             groq_model=groq_model,
+            skip_index=skip_index,
         )
 
     paths: SessionPaths = session_paths(output_dir)
@@ -252,6 +257,7 @@ def run_record_flow(
         min_mp3_bytes=min_mp3_bytes,
         skip_groq=skip_groq,
         groq_model=groq_model,
+        skip_index=skip_index,
     )
     if record_code != 0:
         return record_code

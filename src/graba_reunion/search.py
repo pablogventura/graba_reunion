@@ -374,6 +374,10 @@ def cache_path() -> Path:
     return data_dir() / "search-cache.json"
 
 
+def index_command(binary: str, txt: Path) -> list[str]:
+    return [binary, "index", str(txt)]
+
+
 def index_transcript(
     path: Path,
     *,

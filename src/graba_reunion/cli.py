@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from graba_reunion.commands.check_deps import cmd_check_deps
+from graba_reunion.commands.index_cmd import cmd_index
 from graba_reunion.commands.list_show import cmd_list, cmd_show
 from graba_reunion.commands.phrases_cmd import cmd_phrases
 from graba_reunion.commands.record import run_record_flow
@@ -29,6 +30,7 @@ SUBCOMMANDS = {
     "search",
     "scope",
     "phrases",
+    "index",
     "view",
     "transcribe",
 }
@@ -87,6 +89,8 @@ ejemplos:
       Buscar por tema. --word busca la frase literal. --participant filtra el hablante.
   graba-reunion scope set dpec --exclude "Psicóloga"
       Ámbito para el MCP. scope list, scope speakers, scope delete dpec.
+  graba-reunion index reunion.txt
+      Sumar una transcripción al índice de búsqueda.
   graba-reunion-mcp
       Servidor MCP (stdio) para consultar las reuniones desde Cursor.
   graba-reunion phrases reunion.mp3
@@ -218,6 +222,13 @@ Las opciones de grabación/transcripción funcionan con o sin el subcomando reco
     scope_delete.add_argument("name")
     scope_delete.set_defaults(scope_command="delete")
 
+    index_parser = subparsers.add_parser(
+        "index",
+        help="Sumar una transcripción al índice de búsqueda.",
+    )
+    index_parser.add_argument("txt", type=Path, help="TXT ya transcripto.")
+    index_parser.set_defaults(command="index")
+
     phrases_parser = subparsers.add_parser(
         "phrases",
         help="Volver a transcribir un MP3 y guardar el JSON de frases.",
@@ -332,6 +343,11 @@ def _add_record_args(parser: argparse.ArgumentParser) -> None:
         help="Grabar audio sin transcribir.",
     )
     parser.add_argument(
+        "--skip-index",
+        action="store_true",
+        help="No sumar el TXT al índice al terminar. Lo hace el indicador después.",
+    )
+    parser.add_argument(
         "--min-mp3-bytes",
         type=int,
         default=256,
@@ -402,6 +418,8 @@ def main() -> int:
             participant=getattr(args, "participant", ""),
             as_json=bool(getattr(args, "json", False)),
         )
+    if command == "index":
+        return cmd_index(args.txt)
     if command == "phrases":
         return cmd_phrases(output_dir, args.mp3)
     if command == "view":
@@ -436,6 +454,7 @@ def main() -> int:
         enrich_only=enrich_only,
         no_diarize=getattr(args, "no_diarize", False),
         skip_transcribe=getattr(args, "skip_transcribe", False),
+        skip_index=bool(getattr(args, "skip_index", False)),
         skip_groq=not use_groq,
         min_mp3_bytes=getattr(args, "min_mp3_bytes", 256),
         groq_model=getattr(args, "groq_model", DEFAULT_GROQ_MODEL),

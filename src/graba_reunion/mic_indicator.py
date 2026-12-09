@@ -52,12 +52,12 @@ from graba_reunion.mic_watch import (  # noqa: E402
     recording_decision,
     shared_mic_transition,
     tick,
-    unique_capture_apps,
     unfinished_recordings,
+    unique_capture_apps,
 )
 from graba_reunion.paths import default_output_dir  # noqa: E402
 from graba_reunion.phrases import start_for_clock  # noqa: E402
-from graba_reunion.search import search_command  # noqa: E402
+from graba_reunion.search import index_command, search_command  # noqa: E402
 from graba_reunion.timing import (  # noqa: E402
     add_pause,
     load_recording_timing,
@@ -252,6 +252,9 @@ class MicIndicator:
         self.transcribe_mp3: Path | None = None
         self.transcribe_err_path: Path | None = None
         self.transcribe_queue: list[Path] = []
+        self.index_proc: subprocess.Popen[str] | None = None
+        self.index_mp3: Path | None = None
+        self.index_err_path: Path | None = None
         self.mp3: Path | None = None
         self.started_at: float | None = None
         self.stop_requested = False
@@ -280,6 +283,7 @@ class MicIndicator:
 
     def refresh(self) -> bool:
         self._reap_transcribe()
+        self._reap_index()
         self._reap_record()
         self._pump_transcribe_queue()
         had_clients = bool(self.clients)
@@ -545,6 +549,8 @@ class MicIndicator:
         self.transcribe_queue.append(mp3)
 
     def _pump_transcribe_queue(self) -> None:
+        if self.index_proc is not None and self.index_proc.poll() is None:
+            return
         while self.transcribe_queue:
             if self.transcribe_proc is not None and self.transcribe_proc.poll() is None:
                 return
@@ -565,7 +571,7 @@ class MicIndicator:
             self._discard_short(mp3, duration)
             return
         try:
-            command = [graba_reunion_bin(), "--transcribe-only", str(mp3)]
+            command = [graba_reunion_bin(), "--transcribe-only", "--skip-index", str(mp3)]
         except FileNotFoundError as error:
             log_line(f"error: {error}")
             gnome_notify("No se pudo transcribir", str(error))
@@ -599,9 +605,7 @@ class MicIndicator:
             log_line(f"transcripción error: {detail}")
         if mp3 is not None and code == 0 and mp3.with_suffix(".txt").is_file():
             clear_recording_pending(mp3)
-            txt = mp3.with_suffix(".txt")
-            title = "Tramo listo" if is_clip_path(mp3) else "Transcripción lista"
-            gnome_notify(title, txt.name, open_path=txt)
+            self._begin_index(mp3)
             return
         name = mp3.name if mp3 is not None else "la grabación"
         reason = detail or "revisá el log del indicador"
@@ -611,6 +615,56 @@ class MicIndicator:
             "No se pudo transcribir",
             f"{name}: {reason}. No reintento solo por un rato (suele ser falta de VRAM).",
         )
+
+    def _begin_index(self, mp3: Path) -> None:
+        txt = mp3.with_suffix(".txt")
+        try:
+            command = index_command(graba_reunion_bin(), txt)
+        except FileNotFoundError as error:
+            log_line(f"error: {error}")
+            self._notify_transcript_ready(mp3, index_error=str(error))
+            return
+        err_path = data_dir() / "index-stderr.log"
+        err_path.parent.mkdir(parents=True, exist_ok=True)
+        err_handle = err_path.open("wb")
+        self.index_mp3 = mp3
+        self.index_err_path = err_path
+        self.index_proc = subprocess.Popen(
+            command,
+            stdout=subprocess.DEVNULL,
+            stderr=err_handle,
+        )
+        err_handle.close()
+        log_line(f"vectorizando {txt}")
+
+    def _reap_index(self) -> None:
+        proc = self.index_proc
+        if proc is None or proc.poll() is None:
+            return
+        code = proc.returncode
+        mp3 = self.index_mp3
+        err_path = self.index_err_path
+        self.index_proc = None
+        self.index_mp3 = None
+        self.index_err_path = None
+        detail = _read_transcribe_error(err_path)
+        log_line(f"vectorización terminada code={code}")
+        if detail:
+            log_line(f"vectorización error: {detail}")
+        if mp3 is None:
+            return
+        if code != 0 and not detail:
+            detail = f"el índice terminó con código {code}"
+        self._notify_transcript_ready(mp3, index_error=detail if code != 0 else "")
+
+    def _notify_transcript_ready(self, mp3: Path, *, index_error: str) -> None:
+        txt = mp3.with_suffix(".txt")
+        title = "Tramo listo" if is_clip_path(mp3) else "Transcripción lista"
+        if index_error:
+            body = f"{txt.name}\nNo se pudo sumar al índice: {index_error}"
+        else:
+            body = f"{txt.name}\nQuedó en el índice de búsqueda."
+        gnome_notify(title, body, open_path=txt)
 
     def _poll_shared_mic(self, now: float) -> None:
         curr_apps = unique_capture_apps(self.clients)
@@ -645,6 +699,8 @@ class MicIndicator:
             return "Grabando - mic compartido" if shared else "Grabando reunión"
         if self.transcribe_proc is not None and self.transcribe_proc.poll() is None:
             return "Transcribiendo"
+        if self.index_proc is not None and self.index_proc.poll() is None:
+            return "Vectorizando"
         if shared:
             return "Micrófono compartido"
         if self.state.phase == "arming" or self.clients:

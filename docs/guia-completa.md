@@ -287,7 +287,7 @@ graba-reunion --enrich-only ~/.../reunion_2026-09-21_15-30-00.txt
 
 ### Grabar solo cuando hay una llamada
 
-`graba-reunion-mic` deja un icono en la barra. Si Discord, Meet, Teams u otra app abre el micrófono, a los 3 segundos empieza a grabar (mic + monitor). Al colgar, espera 10 segundos y corta. Si duró menos de un minuto, borra el MP3. Si duró un minuto o más, transcribe sin Groq.
+`graba-reunion-mic` deja un icono en la barra. Si Discord, Meet, Teams u otra app abre el micrófono, a los 3 segundos empieza a grabar (mic + monitor). Al colgar, espera 10 segundos y corta. Si duró menos de un minuto, borra el MP3. Si duró un minuto o más, transcribe sin Groq. El icono pasa de Transcribiendo a Vectorizando y suma ese texto al índice de búsqueda.
 
 Detalle en [Indicador y autograbación](#19-indicador-y-autograbación).
 

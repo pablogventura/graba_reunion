@@ -32,6 +32,7 @@ graba-reunion show 1
 graba-reunion voices
 graba-reunion voices --web
 graba-reunion search "entrega del laboratorio"
+graba-reunion index reunion.txt
 graba-reunion scope list
 graba-reunion scope set dpec --exclude "Psicóloga"
 graba-reunion phrases archivo.mp3

@@ -58,6 +58,8 @@ graba-reunion show 1 --transcript
 graba-reunion search "entrega del laboratorio"
 graba-reunion search --word "acta"
 graba-reunion search --participant Pablo "presupuesto"
+graba-reunion scope speakers
+graba-reunion scope set dpec --exclude "Psicóloga"
 graba-reunion phrases archivo.mp3
 graba-reunion view
 graba-reunion view --tab voices
@@ -78,6 +80,8 @@ graba-reunion-mic              # icono: graba solo cuando otra app usa el mic
 | `GRABA_CONFIG` | Override de ruta |
 | `.env` en el clone | Fallback de lectura; se migra a XDG en el primer `setup` |
 | `~/.local/share/graba-reunion/recordings/` | Grabaciones por defecto |
+| `~/.local/share/graba-reunion/search-cache.json` | Índice local de la búsqueda |
+| `~/.config/graba-reunion/scopes.json` | Ámbitos de hablantes (MCP y `scope`) |
 
 Plantilla de variables: [`.env.example`](.env.example).
 
@@ -97,6 +101,16 @@ Con el micrófono libre, **Grabar** arranca una toma a mano. Si nadie más usa e
 El autostart se configura en `graba-reunion setup` (lanza `graba-reunion-mic` al iniciar sesión). Si quedó un MP3 sin transcribir (corte de luz, cierre brusco), al volver lo transcribe y avisa con una notificación de GNOME. Log en `~/.local/share/graba-reunion/mic-indicator.log`.
 
 Detalle de cada variable, flujos y troubleshooting: **[guía completa](docs/guia-completa.md)**.
+
+## Consulta desde Cursor
+
+Cada transcripción entra al índice local (sin Groq). `graba-reunion-mcp` lo expone por MCP para preguntar desde un chat qué se dijo en las reuniones. Un ámbito excluye hablantes, por ejemplo la psicóloga en una consulta de trabajo:
+
+```bash
+graba-reunion scope set dpec --exclude "Psicóloga"
+```
+
+En la config MCP de Cursor: `{"mcpServers": {"graba-reunion": {"command": "graba-reunion-mcp"}}}`. El script de pipx instala el extra `mcp`. Si no pasás filtro, la búsqueda cubre todas las reuniones.
 
 ## Instalación (detalle breve)
 

@@ -10,6 +10,9 @@ Guía mínima para agentes que trabajan en este repositorio.
 - Transcripción: WhisperX (default) o faster-whisper (`--no-diarize`)
 - Minuta (opcional, `--groq`): Groq API (`llama-3.3-70b-versatile`)
 - Persistencia: archivos `{prefijo}_*.txt` y `{prefijo}_*_minuta.md`
+- Índice de búsqueda: `$XDG_DATA_HOME/graba-reunion/search-cache.json` (se actualiza al transcribir)
+- Ámbitos de hablantes: `$XDG_CONFIG_HOME/graba-reunion/scopes.json`
+- MCP: `graba-reunion-mcp` (extra `[mcp]`, stdio)
 - Config: `$XDG_CONFIG_HOME/graba-reunion/.env` (override `GRABA_CONFIG`)
 - Salida default: `$XDG_DATA_HOME/graba-reunion/recordings`
 
@@ -29,6 +32,8 @@ graba-reunion show 1
 graba-reunion voices
 graba-reunion voices --web
 graba-reunion search "entrega del laboratorio"
+graba-reunion scope list
+graba-reunion scope set dpec --exclude "Psicóloga"
 graba-reunion phrases archivo.mp3
 graba-reunion view
 graba-reunion view --tab voices
@@ -51,11 +56,14 @@ src/graba_reunion/
   enrichment.py       # minuta Groq en markdown
   groq_summary.py     # llamada Groq
   search.py           # búsqueda por tema, palabra o participante
+  scopes.py           # ámbitos de hablantes
+  meeting_query.py    # consulta para el MCP
+  mcp_server.py       # servidor MCP stdio
   phrases.py          # JSON de frases (segundos del MP3 y hora)
   viewer/             # visor local: servidor y página estática
   setup_wizard.py     # wizard setup
   deps_installer.py   # reparar torch CUDA
-  commands/           # list, show, setup, check-deps, record, voices, search, phrases
+  commands/           # list, show, setup, check-deps, record, voices, search, scope, phrases
   transcription/      # whisperx, faster_whisper, srt
   voices.py           # perfiles de voz y renombre en el txt
   voice_enroll.py     # diarización de MP3 ya grabados y clips

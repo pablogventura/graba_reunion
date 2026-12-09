@@ -40,7 +40,7 @@ PYTHON_BIN="$(pick_python)"
 PYTHON_VER="$("$PYTHON_BIN" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
 echo "Usando $PYTHON_BIN (Python $PYTHON_VER)"
 
-pipx install --force -e . \
+pipx install --force -e ".[mcp]" \
   --python "$PYTHON_BIN" \
   --pip-args="--extra-index-url ${TORCH_INDEX}"
 

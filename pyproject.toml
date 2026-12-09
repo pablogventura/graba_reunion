@@ -37,9 +37,11 @@ Issues = "https://github.com/pablogventura/graba_reunion/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.8"]
+mcp = ["mcp>=1.8"]
 
 [project.scripts]
 graba-reunion = "graba_reunion.cli:entrypoint"
+graba-reunion-mcp = "graba_reunion.mcp_server:entrypoint"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/graba_reunion"]

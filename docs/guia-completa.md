@@ -98,14 +98,14 @@ bash scripts/pipx-install.sh
 Eso:
 
 - Elige un Python 3.10-3.13 disponible (WhisperX no soporta 3.14+; override con `GRABA_PYTHON`)
-- Instala el paquete en modo editable con pipx
+- Instala el paquete en modo editable con pipx, incluido el extra `mcp`
 - Usa el índice PyTorch CUDA (`GRABA_TORCH_INDEX` si está definido)
 - Siembra `~/.config/graba-reunion/.env` desde `.env.example` si no existe
 
 Desde PyPI (sin clone):
 
 ```bash
-pipx install --python python3.12 graba-reunion
+pipx install --python python3.12 "graba-reunion[mcp]"
 ```
 
 Comprobar:
@@ -206,6 +206,8 @@ GRABA_WHISPERX_DEVICE=cpu graba-reunion --transcribe-only audio.mp3
 | Qué | Dónde por defecto |
 |-----|-------------------|
 | MP3 / TXT / SRT / minuta | `$XDG_DATA_HOME/graba-reunion/recordings` |
+| Índice de búsqueda | `$XDG_DATA_HOME/graba-reunion/search-cache.json` |
+| Ámbitos de hablantes | `$XDG_CONFIG_HOME/graba-reunion/scopes.json` |
 | Override | `GRABA_OUTPUT_DIR` o `-d` / `--output-dir` |
 | Grabar en el directorio actual | `graba-reunion -d .` |
 
@@ -363,6 +365,36 @@ graba-reunion search --participant Pablo
 ```
 
 `--word` es coincidencia literal, sin distinguir mayúsculas. `--participant` se puede combinar con tema o palabra. Sin texto, lista intervenciones de esa persona. `--json` imprime los resultados para el indicador.
+
+Al terminar una transcripción, ese `.txt` entra al índice. Si el embedding falla, la transcripción queda igual y la próxima búsqueda completa el caché. Renombrar un hablante reescribe el `.txt`; la consulta siguiente reindexa ese archivo.
+
+### `scope`
+
+Ámbitos con nombre para no mezclar hablantes. El archivo es `~/.config/graba-reunion/scopes.json` (no va al repo). El nombre tiene que coincidir con el de la transcripción; `scope speakers` lo lista. La comparación ignora mayúsculas y tildes, así que `psicologa` encuentra `Psicóloga`. Una exclusión pisa a una inclusión.
+
+```bash
+graba-reunion scope speakers
+graba-reunion scope set dpec --exclude "Psicóloga"
+graba-reunion scope set personal --include "Psicóloga"
+graba-reunion scope list
+graba-reunion scope delete dpec
+```
+
+`--include` y `--exclude` se pueden repetir. Si el ámbito ya existe, la lista que no pasás se conserva.
+
+### Consulta desde Cursor (MCP)
+
+`graba-reunion-mcp` habla por stdio y no llama a Groq. Cursor hace la respuesta con los fragmentos que devuelve el servidor. Cada llamada lleva su filtro; no queda un filtro colgado de un chat anterior.
+
+Herramientas: `list_speakers`, `list_scopes` y `search_meetings` (`query`, `scope`, `include_speakers`, `exclude_speakers`). Sin filtro, busca en todas las reuniones y lo dice en la nota. Si el ámbito no existe, no busca.
+
+En la config MCP de Cursor (fuera de este repo):
+
+```json
+{"mcpServers": {"graba-reunion": {"command": "graba-reunion-mcp"}}}
+```
+
+Hace falta el extra `mcp` (`bash scripts/pipx-install.sh` ya lo instala). Si el comando no está en el PATH, reinstalá con ese script.
 
 ### `view` (hub web) y `phrases`
 
@@ -658,7 +690,7 @@ graba-reunion show 1 --all
 graba-reunion search "entrega del laboratorio"
 ```
 
-La búsqueda por tema no usa la red de Groq. Guarda vectores en `search-cache.json`, al lado de los datos de la app, no en una base.
+La búsqueda por tema no usa la red de Groq. Guarda vectores en `search-cache.json`, al lado de los datos de la app, no en una base. Cada transcripción nueva actualiza ese índice. Desde Cursor, `graba-reunion-mcp` consulta el mismo índice y puede excluir hablantes con un ámbito (`graba-reunion scope`).
 
 ---
 
@@ -709,9 +741,12 @@ src/graba_reunion/
   recording.py        # ffmpeg
   setup_wizard.py
   enrichment.py       # minuta Groq
-  search.py           # tema, palabra, participante
+  search.py           # tema, palabra, participante, índice
+  scopes.py           # ámbitos de hablantes (scopes.json)
+  meeting_query.py    # consulta que usa el MCP
+  mcp_server.py       # servidor MCP por stdio
   transcription/      # whisperx, faster_whisper, srt
-  commands/           # list, show, setup, check-deps, record, voices, search
+  commands/           # list, show, setup, check-deps, record, voices, search, scope
 ```
 
 ---

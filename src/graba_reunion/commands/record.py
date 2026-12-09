@@ -9,6 +9,7 @@ from graba_reunion.enrichment import enrich_and_store
 from graba_reunion.paths import SessionPaths, session_paths
 from graba_reunion.phrases import phrases_path
 from graba_reunion.recording import record_until_signal
+from graba_reunion.search import cache_path, embed_texts, index_transcript
 from graba_reunion.setup_wizard import ensure_configured
 from graba_reunion.transcription.faster_whisper import (
     transcribe_to_srt,
@@ -20,6 +21,15 @@ from graba_reunion.transcription.whisperx import (
     transcribe_with_diarization,
     validate_diarization_prereqs,
 )
+
+
+def _refresh_search_index(txt: Path) -> None:
+    if not txt.is_file():
+        return
+    try:
+        index_transcript(txt, embed_texts=embed_texts, cache_path=cache_path())
+    except Exception as error:
+        print(f"No se pudo actualizar el índice de búsqueda: {error}", file=sys.stderr)
 
 
 def transcribe_and_write_txt(
@@ -75,6 +85,7 @@ def transcribe_and_write_txt(
         phrase_file = phrases_path(mp3)
         if phrase_file.is_file():
             print(phrase_file)
+        _refresh_search_index(txt)
         if skip_groq:
             return 0
         return enrich_and_store(
@@ -109,6 +120,7 @@ def transcribe_and_write_txt(
     print(mp3)
     print(srt)
     print(txt)
+    _refresh_search_index(txt)
     if skip_groq:
         return 0
     return enrich_and_store(

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from graba_reunion.search import parse_chunks, search_command, search_transcripts
+from graba_reunion.search import index_transcript, parse_chunks, search_command, search_transcripts
 
 
 def _write(directory: Path, name: str, body: str) -> Path:
@@ -83,6 +83,51 @@ def test_topic_search_ranks_with_fake_vectors(tmp_path: Path) -> None:
     )
     assert again
     assert calls["count"] == 1
+
+
+def test_exclude_wins_over_include(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "a.txt",
+        "[Pablo]: entrega del laboratorio mañana\n"
+        "[Psicóloga]: el laboratorio personal de la semana\n",
+    )
+    hits = search_transcripts(
+        tmp_path,
+        "laboratorio",
+        include_speakers=["Pablo", "Psicóloga"],
+        exclude_speakers=["psicologa"],
+        embed_texts=_fake_embed,
+        cache_path=tmp_path / "cache.json",
+    )
+    assert [hit.speaker for hit in hits] == ["Pablo"]
+    assert "laboratorio" in hits[0].text
+
+
+def test_index_transcript_leaves_previous_files(tmp_path: Path) -> None:
+    first = _write(tmp_path, "a.txt", "[Pablo]: entrega del laboratorio mañana\n")
+    cache = tmp_path / "cache.json"
+    seen: list[list[str]] = []
+
+    def counting(texts: list[str]) -> list[list[float]]:
+        seen.append(list(texts))
+        return _fake_embed(texts)
+
+    assert index_transcript(first, embed_texts=counting, cache_path=cache) is True
+    assert index_transcript(first, embed_texts=counting, cache_path=cache) is False
+    _write(tmp_path, "b.txt", "[Nano]: el laboratorio personal de la semana\n")
+    hits = search_transcripts(
+        tmp_path,
+        "laboratorio",
+        embed_texts=counting,
+        cache_path=cache,
+    )
+    assert {hit.speaker for hit in hits} == {"Pablo", "Nano"}
+    assert seen[0] == ["entrega del laboratorio mañana"]
+    assert seen[1:] == [
+        ["el laboratorio personal de la semana"],
+        ["laboratorio"],
+    ]
 
 
 def test_search_command_flags() -> None:

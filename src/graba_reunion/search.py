@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,6 +38,7 @@ class SearchHit:
     snippet: str
     score: float | None
     spoken_at: str = ""
+    text: str = ""
 
 
 def parse_chunks(path: Path, text: str) -> list[Chunk]:
@@ -89,22 +91,71 @@ def parse_chunks(path: Path, text: str) -> list[Chunk]:
     return chunks
 
 
+def fold_speaker(value: str) -> str:
+    """Minúsculas y sin tildes, para comparar nombres de hablante."""
+    normalized = unicodedata.normalize("NFD", value.casefold())
+    return "".join(char for char in normalized if unicodedata.category(char) != "Mn").strip()
+
+
+def speaker_allowed(
+    speaker: str,
+    *,
+    include_groups: list[list[str]],
+    exclude_speakers: list[str],
+) -> bool:
+    """La exclusión gana. Cada grupo de inclusión es un OR; los grupos se combinan con AND."""
+    folded = fold_speaker(speaker)
+    for needle in exclude_speakers:
+        cleaned = fold_speaker(needle)
+        if cleaned and cleaned in folded:
+            return False
+    for group in include_groups:
+        needles = [fold_speaker(needle) for needle in group]
+        needles = [needle for needle in needles if needle]
+        if needles and not any(needle in folded for needle in needles):
+            return False
+    return True
+
+
 def search_transcripts(
     directory: Path,
     query: str,
     *,
     word: bool = False,
     participant: str = "",
+    include_speakers: list[str] | None = None,
+    exclude_speakers: list[str] | None = None,
+    include_groups: list[list[str]] | None = None,
     embed_texts=None,
     cache_path: Path | None = None,
+    limit: int | None = None,
 ) -> list[SearchHit]:
     files = sorted(path for path in directory.glob("*.txt") if path.is_file())
+    groups, excluded = _speaker_constraints(
+        participant=participant,
+        include_speakers=include_speakers,
+        exclude_speakers=exclude_speakers,
+        include_groups=include_groups,
+    )
+    cap = RESULT_LIMIT if limit is None else max(0, limit)
     cleaned = query.strip()
-    if word or (participant and not cleaned):
-        return _literal_hits(files, cleaned, participant=participant)[:RESULT_LIMIT]
+    literal = word or (not cleaned and bool(groups or excluded))
+    if literal:
+        return _literal_hits(
+            files,
+            cleaned,
+            include_groups=groups,
+            exclude_speakers=excluded,
+        )[:cap]
     chunks = _chunks_with_embeddings(files, embed_texts=embed_texts, cache_path=cache_path)
-    ranked = _topic_hits(chunks, cleaned, participant=participant, embed_texts=embed_texts)
-    return ranked[:RESULT_LIMIT]
+    ranked = _topic_hits(
+        chunks,
+        cleaned,
+        include_groups=groups,
+        exclude_speakers=excluded,
+        embed_texts=embed_texts,
+    )
+    return ranked[:cap]
 
 
 def search_command(
@@ -143,18 +194,45 @@ def hits_as_json(hits: list[SearchHit]) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
-def _literal_hits(files: list[Path], query: str, *, participant: str) -> list[SearchHit]:
+def _speaker_constraints(
+    *,
+    participant: str,
+    include_speakers: list[str] | None,
+    exclude_speakers: list[str] | None,
+    include_groups: list[list[str]] | None,
+) -> tuple[list[list[str]], list[str]]:
+    groups = [list(group) for group in (include_groups or []) if group]
+    direct = [item.strip() for item in (include_speakers or []) if item and item.strip()]
+    if direct:
+        groups.append(direct)
+    if participant.strip():
+        groups.append([participant.strip()])
+    excluded = [item.strip() for item in (exclude_speakers or []) if item and item.strip()]
+    return groups, excluded
+
+
+def _literal_hits(
+    files: list[Path],
+    query: str,
+    *,
+    include_groups: list[list[str]],
+    exclude_speakers: list[str],
+) -> list[SearchHit]:
     needle = query.casefold().strip()
-    who = participant.casefold().strip()
+    filtering = bool(include_groups or exclude_speakers)
     hits: list[SearchHit] = []
     for path in files:
         text = path.read_text(encoding="utf-8", errors="replace")
         for chunk in parse_chunks(path, text):
-            if who and who not in chunk.speaker.casefold():
+            if not speaker_allowed(
+                chunk.speaker,
+                include_groups=include_groups,
+                exclude_speakers=exclude_speakers,
+            ):
                 continue
             if needle and needle not in chunk.text.casefold():
                 continue
-            if not needle and not who:
+            if not needle and not filtering:
                 continue
             hits.append(
                 SearchHit(
@@ -163,6 +241,7 @@ def _literal_hits(files: list[Path], query: str, *, participant: str) -> list[Se
                     snippet=_snippet(chunk.text, needle),
                     score=None,
                     spoken_at=chunk.spoken_at,
+                    text=chunk.text,
                 )
             )
     return hits
@@ -172,11 +251,19 @@ def _topic_hits(
     chunks: list[Chunk],
     query: str,
     *,
-    participant: str,
+    include_groups: list[list[str]],
+    exclude_speakers: list[str],
     embed_texts,
 ) -> list[SearchHit]:
-    who = participant.casefold().strip()
-    selected = [chunk for chunk in chunks if not who or who in chunk.speaker.casefold()]
+    selected = [
+        chunk
+        for chunk in chunks
+        if speaker_allowed(
+            chunk.speaker,
+            include_groups=include_groups,
+            exclude_speakers=exclude_speakers,
+        )
+    ]
     vectors = [
         chunk
         for chunk in selected
@@ -197,6 +284,7 @@ def _topic_hits(
                 snippet=_snippet(chunk.text, ""),
                 score=round(score, 3),
                 spoken_at=chunk.spoken_at,
+                text=chunk.text,
             )
         )
     ranked.sort(key=lambda hit: hit.score or 0.0, reverse=True)
@@ -284,6 +372,41 @@ def _chunks_from_cache(key: str, payload: dict) -> list[Chunk]:
 
 def cache_path() -> Path:
     return data_dir() / "search-cache.json"
+
+
+def index_transcript(
+    path: Path,
+    *,
+    embed_texts,
+    cache_path: Path | None,
+) -> bool:
+    """Embebe un .txt y lo suma al caché. False si ya estaba al día o no hay dónde guardar."""
+    if cache_path is None or not path.is_file():
+        return False
+    resolved = path.resolve()
+    key = str(resolved)
+    signature = resolved.stat().st_mtime_ns
+    cache = _load_cache(cache_path)
+    cached = cache.get(key)
+    if cached and cached.get("mtime_ns") == signature and _cache_has_vectors(cached):
+        return False
+    parsed = parse_chunks(resolved, resolved.read_text(encoding="utf-8", errors="replace"))
+    entry: dict = {
+        "mtime_ns": signature,
+        "chunks": [
+            {"speaker": chunk.speaker, "text": chunk.text, "spoken_at": chunk.spoken_at}
+            for chunk in parsed
+        ],
+    }
+    if parsed:
+        if embed_texts is None:
+            return False
+        vectors = embed_texts([chunk.text for chunk in parsed])
+        for item, vector in zip(entry["chunks"], vectors, strict=True):
+            item["embedding"] = list(vector)
+    cache[key] = entry
+    _save_cache(cache_path, cache)
+    return True
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:

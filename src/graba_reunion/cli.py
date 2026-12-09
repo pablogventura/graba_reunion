@@ -9,6 +9,7 @@ from graba_reunion.commands.check_deps import cmd_check_deps
 from graba_reunion.commands.list_show import cmd_list, cmd_show
 from graba_reunion.commands.phrases_cmd import cmd_phrases
 from graba_reunion.commands.record import run_record_flow
+from graba_reunion.commands.scope_cmd import cmd_scope
 from graba_reunion.commands.search_cmd import cmd_search
 from graba_reunion.commands.setup_cmd import cmd_setup
 from graba_reunion.commands.transcribe_cmd import cmd_transcribe
@@ -26,6 +27,7 @@ SUBCOMMANDS = {
     "check-deps",
     "voices",
     "search",
+    "scope",
     "phrases",
     "view",
     "transcribe",
@@ -83,6 +85,10 @@ ejemplos:
       Ver transcripción de la reunión más reciente.
   graba-reunion search "entrega del laboratorio"
       Buscar por tema. --word busca la frase literal. --participant filtra el hablante.
+  graba-reunion scope set dpec --exclude "Psicóloga"
+      Ámbito para el MCP. scope list, scope speakers, scope delete dpec.
+  graba-reunion-mcp
+      Servidor MCP (stdio) para consultar las reuniones desde Cursor.
   graba-reunion phrases reunion.mp3
       Volver a transcribir un MP3 y guardar el JSON de frases.
   graba-reunion view
@@ -179,6 +185,38 @@ Las opciones de grabación/transcripción funcionan con o sin el subcomando reco
         help="Imprimir los resultados en JSON.",
     )
     search_parser.set_defaults(command="search")
+
+    scope_parser = subparsers.add_parser(
+        "scope",
+        help="Ámbitos de hablantes para la búsqueda y el MCP.",
+    )
+    scope_sub = scope_parser.add_subparsers(dest="scope_command", required=True)
+    scope_list = scope_sub.add_parser("list", help="Listar ámbitos guardados.")
+    scope_list.set_defaults(scope_command="list")
+    scope_speakers = scope_sub.add_parser(
+        "speakers",
+        help="Listar hablantes de las transcripciones.",
+    )
+    _add_output_args(scope_speakers)
+    scope_speakers.set_defaults(scope_command="speakers")
+    scope_set = scope_sub.add_parser("set", help="Crear o actualizar un ámbito.")
+    scope_set.add_argument("name", help="Nombre del ámbito, por ejemplo dpec.")
+    scope_set.add_argument(
+        "--include",
+        action="append",
+        default=None,
+        help="Hablante que entra. Se puede repetir. Reemplaza la lista anterior.",
+    )
+    scope_set.add_argument(
+        "--exclude",
+        action="append",
+        default=None,
+        help="Hablante que no entra. Se puede repetir. Reemplaza la lista anterior.",
+    )
+    scope_set.set_defaults(scope_command="set")
+    scope_delete = scope_sub.add_parser("delete", help="Borrar un ámbito.")
+    scope_delete.add_argument("name")
+    scope_delete.set_defaults(scope_command="delete")
 
     phrases_parser = subparsers.add_parser(
         "phrases",
@@ -347,6 +385,14 @@ def main() -> int:
             prepare_only=bool(getattr(args, "prepare", False)),
             apply_only=bool(getattr(args, "apply", False)),
             web=bool(getattr(args, "web", False)),
+        )
+    if command == "scope":
+        return cmd_scope(
+            args.scope_command,
+            name=getattr(args, "name", ""),
+            include=getattr(args, "include", None),
+            exclude=getattr(args, "exclude", None),
+            output_dir=output_dir,
         )
     if command == "search":
         return cmd_search(
